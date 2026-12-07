@@ -225,6 +225,34 @@ test("answers the Omarchy 4.5 themes summon without losing the 4.0 route", async
   assert.match(picker, /ThemeManagerModel\.isThemePreviewPath\(imageArray\[0\]\.filePath\)/)
 })
 
+test("answers the Omarchy 4.6 backgrounds summon through the wallpaper switcher", async () => {
+  const manifest = JSON.parse(await read("manifest.json"))
+  const picker = await read(manifest.entryPoints.overlay)
+
+  // Omarchy 4.6+ summons omarchy.image-picker with {"source":"backgrounds"}
+  // for the Background menu, SUPER+CTRL+SPACE and SUPER+CTRL+W. The payload
+  // has no selection file, so without the branch Enter or a click cancelled
+  // the picker and the wallpaper never changed.
+  assert.match(
+    picker,
+    /if \(args\.source === "backgrounds"\) \{\s*openBackgroundsSummoned\(\)\s*return\s*\}/
+  )
+
+  // The relay starts omarchy-theme-bg-switcher, whose image-selector IPC
+  // reopens the picker with a selection file the wallpaper apply path finishes.
+  assert.match(picker, /function openBackgroundsSummoned\(\) \{[\s\S]*?startWallpaperSwitcher\(\)/)
+  assert.match(
+    picker,
+    /function startWallpaperSwitcher\(\) \{[^}]*?switcherKind = "wallpapers"[^}]*?omarchy-theme-bg-switcher/
+  )
+  // The cross-nav W key shares the same start.
+  assert.match(picker, /function openWallpapersSwitcher\(\) \{[\s\S]*?startWallpaperSwitcher\(\)/)
+
+  // A closed picker keeps its last request state: only a picker on screen may
+  // skip the summon, or the second summon after a wallpaper session no-op'd.
+  assert.match(picker, /if \(root\.opened && wallpaperPickerActive\) return/)
+})
+
 test("applies the chosen theme in a session the run's group kill cannot reach", async () => {
   const manifest = JSON.parse(await read("manifest.json"))
   const picker = await read(manifest.entryPoints.overlay)
