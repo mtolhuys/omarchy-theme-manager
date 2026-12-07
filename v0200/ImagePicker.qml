@@ -1439,10 +1439,31 @@ Item {
   function openWallpapersSwitcher() {
     if (wallpaperPickerActive || iconsMode || iconsBrowseMode) return
     if (!(themeManager.themePickerActive || catalogMode)) return
+    startWallpaperSwitcher()
+    cancel()
+  }
+
+  function startWallpaperSwitcher() {
     switcherRun.switcherKind = "wallpapers"
     switcherRun.command = [omarchyBin + "/omarchy-theme-bg-switcher"]
     switcherRun.start()
-    cancel()
+  }
+
+  // Omarchy 4.6+ summons the picker with {"source":"backgrounds"} for the
+  // Background menu, SUPER+CTRL+SPACE and SUPER+CTRL+W instead of running
+  // omarchy-theme-bg-switcher. That payload carries no selection file, so
+  // Enter or a click fell through finishSelection() to cancel() and the
+  // wallpaper never changed. The switcher reopens this picker through its
+  // image-selector IPC with a selection file, and the wallpaper apply path
+  // finishes the choice as it does for every 4.0/4.5 wallpaper request.
+  function openBackgroundsSummoned() {
+    // A closed picker keeps its last request state, so only a picker on
+    // screen counts as already showing wallpapers.
+    if (root.opened && wallpaperPickerActive) return
+    const pickerOpen = root.opened
+    startWallpaperSwitcher()
+    // Themes, catalog or icons on screen: end that request, as cross-nav does.
+    if (pickerOpen) cancel()
   }
 
   function startThemeSwitcher() {
@@ -2399,6 +2420,10 @@ Item {
     }
     if (args.source === "themes") {
       openThemesSummoned()
+      return
+    }
+    if (args.source === "backgrounds") {
+      openBackgroundsSummoned()
       return
     }
     const dirs = String(args.imageDirs || imageDirs)
