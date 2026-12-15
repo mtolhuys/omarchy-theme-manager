@@ -571,6 +571,22 @@ test("runs open wallpaper traffic through the bounded bundled provider", async (
   assert.doesNotMatch(sources.join("\n"), /\bcurl\b/)
 })
 
+test("lists the shipped hook among the ones the installer may replace", async () => {
+  const { createHash } = require("node:crypto")
+  const hook = await read("hooks/theme-set.d/50-theme-manager-memory")
+  const installer = await read("install-hook.py")
+
+  // install-hook.py replaces an existing hook only when its bytes are one this
+  // plugin shipped, so the next release can replace this one only if its hash
+  // is listed. Add the new hash to OWN_HOOK_SHA256 whenever the hook changes.
+  const digest = createHash("sha256").update(hook).digest("hex")
+  assert.match(installer, new RegExp('"' + digest + '"'))
+
+  // The hook acts only while the plugin is installed and enabled.
+  assert.match(hook, /plugins\/\$\{PLUGIN_ID\}\/manifest\.json/)
+  assert.match(hook, /shell listPlugins/)
+})
+
 test("ships theme-set memory hook, Icons showcase chip, and Actions dropdown", async () => {
   const { access } = require("node:fs/promises")
   const { constants } = require("node:fs")

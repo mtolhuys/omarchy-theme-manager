@@ -33,6 +33,35 @@ ICONS_THEME_PATH="${HOME}/.local/state/omarchy/current/theme/icons.theme"
 [[ -n $THEME_NAME ]] || exit 0
 [[ -f $MEMORY_FILE ]] || exit 0
 
+if ! command -v python3 >/dev/null 2>&1; then
+  exit 0
+fi
+
+# The picker copies this hook into Omarchy's hook directory, which `omarchy
+# plugin remove` and `omarchy plugin disable` do not touch. So the hook checks
+# for itself that Theme Manager is still installed and enabled, and does
+# nothing otherwise. When the shell cannot say, that counts as not enabled.
+PLUGIN_ID="io.github.mtolhuys.theme-manager"
+[[ -f "${HOME}/.config/omarchy/plugins/${PLUGIN_ID}/manifest.json" ]] || exit 0
+SHELL_IPC="${OMARCHY_BIN}/omarchy-shell"
+if [[ ! -x $SHELL_IPC ]]; then
+  SHELL_IPC="${HOME}/.local/share/omarchy/bin/omarchy-shell"
+fi
+[[ -x $SHELL_IPC ]] || exit 0
+PLUGINS_JSON=$(OMARCHY_PATH="${OMARCHY_PATH:-${HOME}/.local/share/omarchy}" \
+  timeout 5 "$SHELL_IPC" shell listPlugins 2>/dev/null) || exit 0
+PLUGIN_ENABLED=$(PLUGINS_JSON="$PLUGINS_JSON" PLUGIN_ID="$PLUGIN_ID" python3 -I -c '
+import json, os
+try:
+    plugins = json.loads(os.environ["PLUGINS_JSON"])
+except Exception:
+    plugins = []
+print("yes" if isinstance(plugins, list) and any(
+    isinstance(p, dict) and p.get("id") == os.environ["PLUGIN_ID"] and p.get("enabled") is True
+    for p in plugins) else "no")
+' 2>/dev/null || true)
+[[ $PLUGIN_ENABLED == yes ]] || exit 0
+
 # Reject unsafe theme names (path traversal / control chars). The NUL this
 # used to test for is stripped out of the pattern by bash, which left `**`
 # behind: it matched every name, so the hook returned without restoring
@@ -42,10 +71,6 @@ case $THEME_NAME in
   */* | *..* | *[[:cntrl:]]*) exit 0 ;;
 esac
 if ((${#THEME_NAME} > 255)); then
-  exit 0
-fi
-
-if ! command -v python3 >/dev/null 2>&1; then
   exit 0
 fi
 

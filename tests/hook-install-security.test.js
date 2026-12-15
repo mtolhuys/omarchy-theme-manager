@@ -18,7 +18,12 @@ const { join } = require("node:path")
 const process = require("node:process")
 
 const installer = join(process.cwd(), "install-hook.sh")
-const HOOK_BODY = "#!/usr/bin/bash\necho theme-manager-memory\n"
+// The installer replaces an existing hook only when it is one this plugin
+// shipped, so the harness installs the real one.
+const HOOK_BODY = require("node:fs").readFileSync(
+  join(process.cwd(), "hooks/theme-set.d/50-theme-manager-memory"),
+  "utf8"
+)
 
 const createHarness = async () => {
   const home = await mkdtemp(join(tmpdir(), "theme-manager-hook-"))
@@ -188,6 +193,43 @@ test("leaves no temporary file behind", async () => {
     const { readdir } = require("node:fs/promises")
     const entries = await readdir(harness.hookDirectory)
     assert.deepEqual(entries, ["50-theme-manager-memory"])
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test("leaves an existing hook that is not Theme Manager's in place", async () => {
+  const harness = await createHarness()
+  try {
+    await mkdir(harness.hookDirectory, { recursive: true, mode: 0o700 })
+    const mine = "#!/usr/bin/bash\necho the user's own hook\n"
+    await writeFile(harness.destination, mine, { mode: 0o755 })
+    const before = await stat(harness.destination)
+
+    const result = harness.run()
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /not Theme Manager's is left in place/)
+    assert.equal(await readFile(harness.destination, "utf8"), mine)
+    assert.equal((await stat(harness.destination)).ino, before.ino)
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test("replaces a hook an earlier release installed", async () => {
+  const harness = await createHarness()
+  try {
+    await mkdir(harness.hookDirectory, { recursive: true, mode: 0o700 })
+    // 0.9.x-0.10.9 shipped this hook without the installed/enabled check.
+    const previous = await readFile(
+      join(process.cwd(), "tests/fixtures/theme-manager-memory-0.10.9.hook"),
+      "utf8"
+    )
+    await writeFile(harness.destination, previous, { mode: 0o755 })
+
+    const result = harness.run()
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(await readFile(harness.destination, "utf8"), HOOK_BODY)
   } finally {
     await harness.cleanup()
   }

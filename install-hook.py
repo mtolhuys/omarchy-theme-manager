@@ -11,6 +11,7 @@ Usage: install-hook.py <source> <destination>
 """
 
 import errno
+import hashlib
 import os
 import secrets
 import stat
@@ -33,6 +34,20 @@ HOOK_DIRECTORY = (
 )
 HOOK_MODE = 0o755
 MAX_HOOK_BYTES = 64 * 1024
+
+# SHA-256 of every hooks/theme-set.d/50-theme-manager-memory this plugin has
+# shipped, the current one included. The hook directory belongs to the user
+# and to Omarchy, so an existing entry is replaced only when its bytes are one
+# of these; anything else is left where it is. Add the new hash here whenever
+# the hook changes (tests/plugin-contract.test.js checks the current one).
+OWN_HOOK_SHA256 = frozenset(
+    [
+        "bdfa3850bfd3a4806a18596fedac4cc09bc646ef8bc53d596f896a266237df06",  # bed999c
+        "2d7227e386b7169bbf8e78864a0d373fe9f4409c2e1d5539d4dc6b2e481f8b5b",  # 0.9.0
+        "bc46df56691b63296eb9c4867c78f02edd15ea3425a5c421736af77da65fff07",  # 0.9.x-0.10.9
+        "7d01842c9a3b75fd6099562296af88b3601691c997696f446788779b4fbc9071",  # 0.10.10
+    ]
+)
 
 
 def validate_arguments(source_path, destination_path):
@@ -81,31 +96,40 @@ def read_source(source_path):
         os.close(fd)
 
 
-def already_current(directory_fd, name, payload):
-    """True when the destination is a regular file with the wanted bytes and mode.
+def existing_hook(directory_fd, name, payload):
+    """Classify what the destination holds: missing, current, own or foreign.
 
-    A symbolic link, a directory or any other kind of entry is never current:
-    it is replaced, and it is never opened for writing.
+    current: a regular file with the wanted bytes and mode. own: a regular
+    file whose bytes are a hook this plugin shipped, so it may be replaced.
+    Anything else, including a symbolic link, a directory or a file of the
+    user's, is foreign and is never opened for writing or replaced.
     """
     try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory_fd)
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=directory_fd)
     except FileNotFoundError:
-        return False
+        return "missing"
     except OSError as error:
-        if error.errno in {errno.ELOOP, errno.ENXIO}:
-            return False
+        if error.errno in {errno.ELOOP, errno.ENXIO, errno.EISDIR}:
+            return "foreign"
         raise
     try:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            return False
-        if stat.S_IMODE(info.st_mode) != HOOK_MODE:
-            return False
-        if info.st_size != len(payload):
-            return False
-        return os.read(fd, len(payload) + 1) == payload
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_HOOK_BYTES:
+            return "foreign"
+        blocks = []
+        while True:
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            blocks.append(block)
+        content = b"".join(blocks)
     finally:
         os.close(fd)
+    if content == payload and stat.S_IMODE(info.st_mode) == HOOK_MODE:
+        return "current"
+    if content == payload or hashlib.sha256(content).hexdigest() in OWN_HOOK_SHA256:
+        return "own"
+    return "foreign"
 
 
 def publish(directory_fd, identity, name, payload):
@@ -144,8 +168,11 @@ def install(source_path, destination_path):
     try:
         directory_fd = open_chain(home, HOOK_DIRECTORY, directory_fds)
         identity = directory_identity(directory_fd)
-        if already_current(directory_fd, name, payload):
+        existing = existing_hook(directory_fd, name, payload)
+        if existing == "current":
             return os.path.join(expected_directory(home), name)
+        if existing == "foreign":
+            fail("An existing hook that is not Theme Manager's is left in place: " + name)
         publish(directory_fd, identity, name, payload)
     finally:
         for fd in reversed(directory_fds):

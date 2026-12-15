@@ -7,7 +7,8 @@ const {
   writeFileSync,
   readFileSync,
   existsSync,
-  chmodSync
+  chmodSync,
+  rmSync
 } = require("node:fs")
 const { join } = require("node:path")
 const { tmpdir } = require("node:os")
@@ -16,10 +17,31 @@ const process = require("node:process")
 const hook = join(process.cwd(), "hooks/theme-set.d/50-theme-manager-memory")
 const pluginId = "io.github.mtolhuys.theme-manager"
 
+// The hook acts only while the plugin is installed and the shell reports it
+// enabled. The sandbox installs it and answers listPlugins through a stand-in
+// omarchy-shell that prints $HOME/shell-plugins.json, or fails without it.
+const setShellPlugins = (home, plugins) =>
+  writeFileSync(join(home, "shell-plugins.json"), JSON.stringify(plugins))
+
 const sandbox = () => {
   const home = mkdtempSync(join(tmpdir(), "theme-set-hook-"))
   mkdirSync(join(home, "wallpapers"), { recursive: true })
   writeFileSync(join(home, "wallpapers/remembered.png"), "not really a png")
+  const pluginDir = join(home, ".config/omarchy/plugins", pluginId)
+  mkdirSync(pluginDir, { recursive: true })
+  writeFileSync(join(pluginDir, "manifest.json"), JSON.stringify({ id: pluginId }))
+  const binDir = join(home, ".local/share/omarchy/bin")
+  mkdirSync(binDir, { recursive: true })
+  const shell = join(binDir, "omarchy-shell")
+  writeFileSync(
+    shell,
+    '#!/usr/bin/bash\n[[ "$1 $2" == "shell listPlugins" ]] || exit 1\nexec cat "$HOME/shell-plugins.json"\n'
+  )
+  chmodSync(shell, 0o755)
+  setShellPlugins(home, [
+    { id: "omarchy.bar", enabled: true },
+    { id: pluginId, enabled: true }
+  ])
   return home
 }
 
@@ -156,4 +178,45 @@ test("succeeds with nothing remembered and no state file at all", () => {
   const home = sandbox()
   runHook(home, "catppuccin")
   assert.equal(appliedIcons(home), "")
+})
+
+// omarchy plugin remove and disable leave the copied hook behind, so the hook
+// itself has to stop acting once the plugin is gone or off.
+test("does nothing once the plugin has been removed", () => {
+  const home = sandbox()
+  fakeBgSet(home, join(home, ".local/share/omarchy/bin"))
+  writeState(home, join(home, ".local/state", pluginId), memory(home, "wallpapers/remembered.png"))
+  rmSync(join(home, ".config/omarchy/plugins", pluginId), { recursive: true })
+
+  runHook(home, "catppuccin")
+  assert.equal(appliedIcons(home), "")
+  assert.equal(bgSetArgument(home), "")
+})
+
+test("does nothing while the plugin is disabled", () => {
+  const home = sandbox()
+  fakeBgSet(home, join(home, ".local/share/omarchy/bin"))
+  writeState(home, join(home, ".local/state", pluginId), memory(home, "wallpapers/remembered.png"))
+  setShellPlugins(home, [{ id: pluginId, enabled: false }])
+
+  runHook(home, "catppuccin")
+  assert.equal(appliedIcons(home), "")
+  assert.equal(bgSetArgument(home), "")
+})
+
+test("does nothing when the shell cannot say the plugin is enabled", () => {
+  const home = sandbox()
+  writeState(home, join(home, ".local/state", pluginId), memory(home, "wallpapers/remembered.png"))
+
+  rmSync(join(home, "shell-plugins.json"))
+  runHook(home, "catppuccin")
+  assert.equal(appliedIcons(home), "", "shell not answering")
+
+  writeFileSync(join(home, "shell-plugins.json"), "not json")
+  runHook(home, "catppuccin")
+  assert.equal(appliedIcons(home), "", "unreadable answer")
+
+  setShellPlugins(home, [{ id: "omarchy.bar", enabled: true }])
+  runHook(home, "catppuccin")
+  assert.equal(appliedIcons(home), "", "plugin not listed")
 })

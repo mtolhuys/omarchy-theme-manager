@@ -286,7 +286,22 @@ omarchy plugin remove io.github.mtolhuys.theme-manager
 ```
 
 Removing restores the built-in picker. Installed themes and downloaded
-wallpapers stay. Everything the plugin keeps of its own is in one directory,
+wallpapers stay.
+
+The picker copies one theme-set hook into Omarchy's hook directory,
+`~/.config/omarchy/hooks/theme-set.d/50-theme-manager-memory`, to restore
+remembered wallpapers and icons on a theme switch. Since 0.10.10 it does
+nothing once the plugin is removed or disabled, and the picker never replaces
+a hook at that path that it did not ship. Remove the file to take it away
+entirely; a copy installed before 0.10.10 is replaced by the checking version
+on the picker's next start, so delete it by hand if you remove the plugin
+without starting 0.10.10 first:
+
+```bash
+rm ~/.config/omarchy/hooks/theme-set.d/50-theme-manager-memory
+```
+
+Everything the plugin keeps of its own is in one directory,
 `~/.local/state/io.github.mtolhuys.theme-manager/` (or under `$XDG_STATE_HOME`
 where that is set); delete it to clear saved wallpaper favorites, theme
 favorites and collections, sticky memory and the stored filters, or delete
