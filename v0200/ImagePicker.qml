@@ -1458,8 +1458,9 @@ Item {
   // finishes the choice as it does for every 4.0/4.5 wallpaper request.
   function openBackgroundsSummoned() {
     // A closed picker keeps its last request state, so only a picker on
-    // screen counts as already showing wallpapers.
-    if (root.opened && wallpaperPickerActive) return
+    // screen counts as already showing wallpapers. Icons opened from the
+    // wallpaper picker keep its request, so they do not count.
+    if (root.opened && wallpaperPickerActive && !iconsMode && !iconsBrowseMode) return
     const pickerOpen = root.opened
     startWallpaperSwitcher()
     // Themes, catalog or icons on screen: end that request, as cross-nav does.

@@ -250,7 +250,12 @@ test("answers the Omarchy 4.6 backgrounds summon through the wallpaper switcher"
 
   // A closed picker keeps its last request state: only a picker on screen may
   // skip the summon, or the second summon after a wallpaper session no-op'd.
-  assert.match(picker, /if \(root\.opened && wallpaperPickerActive\) return/)
+  // Icons opened from the wallpaper picker keep its request, so they must not
+  // count as wallpapers on screen.
+  assert.match(
+    picker,
+    /if \(root\.opened && wallpaperPickerActive && !iconsMode && !iconsBrowseMode\) return/
+  )
 })
 
 test("applies the chosen theme in a session the run's group kill cannot reach", async () => {
