@@ -701,7 +701,14 @@ def install(repository, slug):
         write_palette(safe / "colors.toml", load_palette(snapshot))
         copy_images(snapshot, safe)
         initialize_safe_repository(safe, repository, snapshot.commit)
-        run(["omarchy", "theme", "install", safe.as_uri()])
+        # `omarchy theme install` ends in omarchy-theme-set, which since Omarchy
+        # 4.5 returns once the screen has changed and leaves the app retints,
+        # the theme-set hooks and its cleanup running in its process group. Run
+        # ends that group as soon as this script exits, so a catalog install
+        # lost all of it (no theme-set.d hook ran). setsid --fork gives it a
+        # session of its own, as the picker's themeSetRun does; --wait keeps
+        # its exit status.
+        run(["/usr/bin/setsid", "--fork", "--wait", "omarchy", "theme", "install", safe.as_uri()])
 
 
 INSTALL_ERRORS = (

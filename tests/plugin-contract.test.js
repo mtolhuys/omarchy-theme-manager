@@ -258,6 +258,20 @@ test("answers the Omarchy 4.6 backgrounds summon through the wallpaper switcher"
   )
 })
 
+test("installs a catalog theme in a session the run's group kill cannot reach", async () => {
+  const installer = await read("install-theme.py")
+
+  // `omarchy theme install` ends in omarchy-theme-set, which since 4.5 leaves
+  // the app retints and theme-set hooks running in its process group after it
+  // returns. Run ends the group when install-theme.py exits, so the catalog
+  // install must start it in a session of its own, as the picker does.
+  assert.match(
+    installer,
+    /run\(\["\/usr\/bin\/setsid", "--fork", "--wait", "omarchy", "theme", "install", safe\.as_uri\(\)\]\)/
+  )
+  assert.doesNotMatch(installer, /run\(\["omarchy", "theme", "install"/)
+})
+
 test("applies the chosen theme in a session the run's group kill cannot reach", async () => {
   const manifest = JSON.parse(await read("manifest.json"))
   const picker = await read(manifest.entryPoints.overlay)
