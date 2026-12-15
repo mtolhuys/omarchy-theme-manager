@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.10.12 - 2026-12-15
+
+- Installing an icon pack no longer replaces an icon theme the plugin did not
+  install (marketplace review). Installed packs carry a
+  `.omarchy-theme-manager-install` marker. An existing theme of the same name
+  is replaced only when it has that marker, and then by rename from a staged
+  copy, so nothing is deleted before the new copy is complete. Any other
+  directory or link of that name is left in place, and the install says so.
+  Packs installed before 0.10.12 have no marker, so delete one by hand to
+  reinstall it from the browser.
+- Bound what an icon pack may expand to (marketplace review). The new
+  `extract-icons.py` counts members (at most 50,000) and expanded bytes (at
+  most 1 GiB) before writing anything, and counts again while writing. Zip
+  packs are read with Python's `zipfile`, which never writes more than a
+  member's declared size; Info-ZIP's `unzip` wrote a member whose header
+  understated its size in full. Hard links and special files are skipped,
+  and a symbolic link is kept only when it is relative and stays inside the
+  pack.
+
 ## 0.10.11 - 2026-12-15
 
 - The README's cleanup for the theme-set hook now removes the file only when

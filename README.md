@@ -234,10 +234,16 @@ and names carrying a tab or newline are dropped rather than escaped. A chosen
 image goes through the same `install-wallpaper.sh` path as a catalog download.
 
 Icon packs: only the `icons-browse.sh` helper talks to
-`api.gnome-look.org` OCS; downloads are size-capped, extracted with path-traversal
-guards, and installed under `~/.local/share/icons` after confirmation.
+`api.gnome-look.org` OCS. Downloads are capped at 200 MiB. `extract-icons.py`
+counts an archive's members (at most 50,000) and expanded bytes (at most 1 GiB)
+before it writes anything, counts again while writing, and keeps every member
+and link inside its work directory. A pack is installed under
+`~/.local/share/icons` after confirmation, with a `.omarchy-theme-manager-install`
+marker. An existing icon theme of the same name is replaced only when it
+carries that marker; any other is left in place and the install says so.
 
-No install hooks; no elevated privileges. Catalog installs deliberately favor
+No elevated privileges; the one hook is the theme-set hook described under
+Remove. Catalog installs deliberately favor
 the portable palette and wallpapers over repository-specific executable or
 application configuration.
 

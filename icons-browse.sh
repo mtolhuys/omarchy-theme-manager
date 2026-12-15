@@ -9,13 +9,19 @@ pagesize_default=24
 max_pagesize=48
 max_search_bytes=$((2 * 1024 * 1024))
 max_download_bytes=$((200 * 1024 * 1024))
-max_extract_files=50000
 cache_dir=${XDG_CACHE_HOME:-$HOME/.cache}/omarchy-theme-manager/icons-browse
 icons_root=${XDG_DATA_HOME:-$HOME/.local/share}/icons
 
 # Scratch paths owned by the running command; the EXIT trap removes them.
 search_tmp=""
 install_work=""
+install_stage=""
+
+# Written into every icon theme directory this helper installs. An existing
+# directory is replaced only when it carries this marker; any other theme of
+# the same name is the user's and is left in place.
+install_marker=.omarchy-theme-manager-install
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 
 usage() {
   cat >&2 <<'USAGE'
@@ -218,46 +224,6 @@ archive_kind() {
   esac
 }
 
-list_archive_members() {
-  local kind=$1
-  local archive=$2
-  case $kind in
-    tar) tar -tf "$archive" ;;
-    zip) unzip -Z1 "$archive" ;;
-  esac
-}
-
-# Every member path must stay inside the extraction root.
-verify_member_listing() {
-  local listing=$1
-  local count
-  count=$(wc -l <"$listing")
-  if ((count > max_extract_files)); then
-    echo "Icon theme archive has too many files." >&2
-    return 1
-  fi
-  local member
-  while IFS= read -r member; do
-    [[ -z $member || $member == ./ ]] && continue
-    case $member in
-      /* | *..*)
-        echo "Refusing archive member with unsafe path: $member" >&2
-        return 1
-        ;;
-    esac
-  done <"$listing"
-}
-
-unpack_archive() {
-  local kind=$1
-  local archive=$2
-  local destination=$3
-  case $kind in
-    tar) tar -xaf "$archive" -C "$destination" ;;
-    zip) unzip -q -o "$archive" -d "$destination" ;;
-  esac
-}
-
 extract_archive() {
   local archive=$1
   local destination=$2
@@ -266,19 +232,10 @@ extract_archive() {
   local kind
   kind=$(archive_kind "$archive") || return 1
 
-  local listing
-  listing=$(mktemp "$cache_dir/.listing.XXXXXX")
-  local verdict=0
-  if ! list_archive_members "$kind" "$archive" >"$listing"; then
-    echo "Could not read icon theme archive." >&2
-    verdict=1
-  elif ! verify_member_listing "$listing"; then
-    verdict=1
-  fi
-  rm -f "$listing"
-  ((verdict == 0)) || return 1
-
-  unpack_archive "$kind" "$archive" "$destination"
+  # extract-icons.py counts the members and their expanded bytes before it
+  # writes anything, keeps every member inside the destination, and counts
+  # again while writing.
+  python3 -I -B "$script_dir/extract-icons.py" "$kind" "$archive" "$destination"
 }
 
 # --- theme directories ---------------------------------------------------------
@@ -354,11 +311,36 @@ install_theme_dir() {
 
   mkdir -p "$icons_root"
   local target=$icons_root/$target_name
-  rm -rf "$target"
-  mkdir -p "$target"
+  local replacing=0
+  if [[ -e $target || -L $target ]]; then
+    if [[ -L $target || ! -d $target || -L $target/$install_marker || ! -f $target/$install_marker ]]; then
+      echo "An icon theme named $target_name is already installed and was not installed by Theme Manager, so it was left in place." >&2
+      return 1
+    fi
+    replacing=1
+  fi
+
+  # Build the new copy beside the target and publish it by rename, so the
+  # target is never half-copied and nothing is deleted before the copy is
+  # complete.
+  install_stage=$(mktemp -d "$icons_root/.theme-manager-stage.XXXXXX")
   # Copy contents, never follow absolute symlinks out of the tree.
-  cp -a --no-preserve=ownership "$source_dir"/. "$target"/
-  prune_escaping_symlinks "$target"
+  cp -a --no-preserve=ownership "$source_dir"/. "$install_stage"/
+  prune_escaping_symlinks "$install_stage"
+  rm -rf "${install_stage:?}/$install_marker"
+  printf 'io.github.mtolhuys.theme-manager pling:%s\n' "$install_content_id" >"$install_stage/$install_marker"
+  chmod 0755 "$install_stage"
+
+  if ((replacing)); then
+    local previous
+    previous=$(mktemp -d "$icons_root/.theme-manager-previous.XXXXXX")
+    mv -T -- "$target" "$previous/theme"
+    mv -T -- "$install_stage" "$target"
+    rm -rf -- "$previous"
+  else
+    mv -T -- "$install_stage" "$target"
+  fi
+  install_stage=""
 
   printf '%s\n' "$target_name"
 }
@@ -366,6 +348,7 @@ install_theme_dir() {
 # --- install -------------------------------------------------------------------
 
 install_file_index=1
+install_content_id=""
 
 parse_install_args() {
   while (($# > 0)); do
@@ -485,10 +468,11 @@ cmd_install() {
   shift || true
   parse_install_args "$@"
   validate_install_args "$content_id"
+  install_content_id=$content_id
 
   mkdir -p "$cache_dir"
   install_work=$(mktemp -d "$cache_dir/.install.XXXXXX")
-  trap 'rm -rf "${install_work:-}"' EXIT
+  trap 'rm -rf "${install_work:-}" "${install_stage:-}"' EXIT
 
   local archive
   archive=$(fetch_archive "$content_id")
@@ -496,16 +480,18 @@ cmd_install() {
 
   local -a installed=()
   mapfile -t installed < <(install_extracted_themes "$install_work/extract")
-  ((${#installed[@]} > 0)) || die "No icon theme (index.theme) found in the archive."
+  ((${#installed[@]} > 0)) || die "No icon theme (index.theme) could be installed from this archive."
   render_install_result "$content_id" "${installed[@]}"
 }
 
+# Sourced by the tests for its functions; run, it does its command.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 require_cmd curl
 require_cmd jq
-require_cmd tar
 require_cmd file
 require_cmd find
-require_cmd unzip
+require_cmd python3
 
 command=${1:-}
 shift || true
