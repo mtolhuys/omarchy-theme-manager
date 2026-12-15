@@ -18,6 +18,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+# The plugin's own modules sit beside this file; name that directory rather
+# than rely on how the interpreter was started.
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import png_strip  # noqa: E402
+
 
 MAX_PALETTE_BYTES = 64 * 1024
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
@@ -244,6 +249,13 @@ def copy_image(data, name, destination):
     kind = image_kind(data)
     if not kind:
         fail(f"Unsupported image data: {name}")
+    if kind == "png":
+        # The picker decodes theme previews and backgrounds in the shell's
+        # process: keep only the chunks a PNG needs to render.
+        try:
+            data = png_strip.strip_png(data)
+        except png_strip.InvalidPng:
+            fail(f"Invalid PNG image: {name}")
     destination.write_bytes(data)
     os.chmod(destination, 0o600)
     return len(data)

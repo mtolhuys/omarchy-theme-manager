@@ -75,7 +75,7 @@ if ((${#THEME_NAME} > 255)); then
 fi
 
 read_entry() {
-  THEME_NAME="$THEME_NAME" MEMORY_FILE="$MEMORY_FILE" python3 - <<'PY'
+  THEME_NAME="$THEME_NAME" MEMORY_FILE="$MEMORY_FILE" python3 -I - <<'PY'
 import json, os, sys
 
 theme = os.environ.get("THEME_NAME", "")

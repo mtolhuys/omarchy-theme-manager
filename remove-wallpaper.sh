@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Delete a user-installed theme wallpaper and retarget the current background
-# when it pointed at the removed file.
+# Delete a wallpaper Theme Manager installed for a theme and retarget the
+# current background when it pointed at the removed file. A wallpaper the
+# plugin did not install is left in place.
 #
 # Usage: remove-wallpaper.sh <theme-name> <wallpaper-path>
 # Prints the next background path (or empty) on stdout.
@@ -43,6 +44,13 @@ if [[ ! -f $target_raw ]]; then
   exit 1
 fi
 
+# A link is never what the plugin installed: deleting by its resolved name
+# would remove the file it points at and leave the user's link dangling.
+if [[ -L $target_raw ]]; then
+  echo "This wallpaper was not installed by Theme Manager, so it was left in place" >&2
+  exit 1
+fi
+
 target=$(realpath -e "$target_raw")
 case $target in
   "$theme_dir"/*) ;;
@@ -59,7 +67,14 @@ if [[ -L $link_path || -e $link_path ]]; then
   current=$(readlink -f "$link_path" 2>/dev/null || readlink "$link_path" 2>/dev/null || true)
 fi
 
-rm -f -- "$target"
+# Only a wallpaper Theme Manager installed is deleted; delete-wallpapers.py
+# checks the attribute publish-wallpaper.py set on it and refuses anything else.
+if [[ ${target%/*} != "$theme_dir" ]]; then
+  echo "Refusing to delete non-user wallpaper" >&2
+  exit 1
+fi
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+python3 -B "$script_dir/delete-wallpapers.py" "$theme" one "${target##*/}" >/dev/null
 
 pick_fallback() {
   local -a bgs=()

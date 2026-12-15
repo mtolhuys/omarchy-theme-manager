@@ -18,6 +18,8 @@
 - **Sticky per-theme memory** — wallpaper and icon overrides persist in
   `~/.local/state/io.github.mtolhuys.theme-manager/theme-manager-memory.json`
   and restore after theme switches (including native `omarchy-theme-set`).
+  They are applied on a theme switch only, never just because the shell started
+  or loaded the plugin.
 - **Favorites and collections** — star installed themes (`Ctrl+D`), group them
   into named collections (`Ctrl+M` / `Ctrl+Shift+N` / `Ctrl+R`), and switch the
   theme picker between the carousel and a grouped grid (`Ctrl+G`) with
@@ -104,7 +106,14 @@ Open the background switcher (`Super+Ctrl+Space`).
 
 - Footer: Actions (☰) + **Themes** on the left; **Open folder**,
   **Browse wallpapers** and Icons on the right.
-- Local favorites, live palette, Remove/Reset for user backgrounds.
+- Local favorites, live palette, Remove/Reset for wallpapers the plugin
+  installed. Every copy the plugin publishes into
+  `~/.config/omarchy/backgrounds/<theme>/` carries the extended attribute
+  `user.io.github.mtolhuys.theme-manager`, bound to that file's inode, size and
+  modification time, and Remove and Reset delete only files it still matches.
+  Wallpapers you put in that folder yourself (copies of the plugin's included),
+  files you edited, links, and copies made before 0.10.13 are never deleted by
+  the plugin.
 - Open wallpapers: type to search, **Filters** / `Ctrl+F`, **Load more** / `Ctrl+N`.
 
 ### Folder browser
@@ -235,12 +244,27 @@ image goes through the same `install-wallpaper.sh` path as a catalog download.
 
 Icon packs: only the `icons-browse.sh` helper talks to
 `api.gnome-look.org` OCS. Downloads are capped at 200 MiB. `extract-icons.py`
-counts an archive's members (at most 50,000) and expanded bytes (at most 1 GiB)
-before it writes anything, counts again while writing, and keeps every member
-and link inside its work directory. A pack is installed under
-`~/.local/share/icons` after confirmation, with a `.omarchy-theme-manager-install`
-marker. An existing icon theme of the same name is replaced only when it
-carries that marker; any other is left in place and the install says so.
+reads the archive as data and counts its members (at most 50,000) and expanded
+bytes (at most 1 GiB) before it writes anything, and counts again while
+writing. Member names with `..`, an absolute path or a control character are
+refused. Its memory and file size are capped with `setrlimit` (512 MiB, 1 GiB),
+so an oversized header or index is refused rather than exhausting memory. Files
+and directories are written before any symbolic link exists, and a link is
+kept only when it resolves inside the pack. PNG files are reduced to the chunks
+they need to render, and a PNG larger than 2048 px on a side is dropped.
+
+A pack installs only its outermost theme directories (an `index.theme` nested
+inside another theme is part of it), at most 32 per pack, under
+`~/.local/share/icons` after confirmation, each with a
+`.omarchy-theme-manager-install` marker. The themes are counted together before
+the first copy, against the same 1 GiB. An existing icon theme of the same name
+is replaced only when it carries that marker, and then from a complete staged
+copy by rename; any other is left in place and the install says so. Every copy
+and rename is checked. The old theme is deleted only after the new one is
+published; if publishing fails it is put back, and if that fails too it is kept
+beside the icons and put back by the next install. A stopped install (Run's
+deadline sends TERM) does the same, and leftovers of a killed one are cleaned
+up by the next install.
 
 No elevated privileges; the one hook is the theme-set hook described under
 Remove. Catalog installs deliberately favor
@@ -315,7 +339,8 @@ if [[ -f $hook && ! -L $hook ]]; then
     bdfa3850bfd3a4806a18596fedac4cc09bc646ef8bc53d596f896a266237df06* | \
       2d7227e386b7169bbf8e78864a0d373fe9f4409c2e1d5539d4dc6b2e481f8b5b* | \
       bc46df56691b63296eb9c4867c78f02edd15ea3425a5c421736af77da65fff07* | \
-      7d01842c9a3b75fd6099562296af88b3601691c997696f446788779b4fbc9071*)
+      7d01842c9a3b75fd6099562296af88b3601691c997696f446788779b4fbc9071* | \
+      dee889a51ffc5bf175f086e6ec5e9aa07e65bf2ab157b38b0c18bad11097ff42*)
       rm -- "$hook" ;;
     *) echo "Not Theme Manager's hook; left in place: $hook" ;;
   esac

@@ -164,7 +164,9 @@ const searchArguments = (query, page = 1, pages = 2, filters = {}) => {
     boundedPage(page)
   ]
   const normalizedQuery = normalizeQuery(query)
-  if (normalizedQuery) args.push(normalizedQuery)
+  // "--" ends the options, so a query such as "--page=9" or "-h" is searched
+  // for rather than parsed as one.
+  if (normalizedQuery) args.push("--", normalizedQuery)
   return args
 }
 

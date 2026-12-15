@@ -16,6 +16,11 @@ icons_root=${XDG_DATA_HOME:-$HOME/.local/share}/icons
 search_tmp=""
 install_work=""
 install_stage=""
+install_previous=""
+install_target=""
+installed_names=()
+max_pack_themes=32
+max_install_bytes=$((1024 * 1024 * 1024))
 
 # Written into every icon theme directory this helper installs. An existing
 # directory is replaced only when it carries this marker; any other theme of
@@ -225,17 +230,18 @@ archive_kind() {
 }
 
 extract_archive() {
-  local archive=$1
-  local destination=$2
-  mkdir -p "$destination"
+  local packed=$1
+  local unpack_root=$2
+  mkdir -p "$unpack_root"
 
   local kind
-  kind=$(archive_kind "$archive") || return 1
+  kind=$(archive_kind "$packed") || return 1
 
-  # extract-icons.py counts the members and their expanded bytes before it
-  # writes anything, keeps every member inside the destination, and counts
-  # again while writing.
-  python3 -I -B "$script_dir/extract-icons.py" "$kind" "$archive" "$destination"
+  # extract-icons.py, shipped with the plugin, reads the downloaded archive as
+  # data: it counts the members and their expanded bytes before it writes
+  # anything, keeps every member inside unpack_root, and counts again while
+  # writing. Nothing from the archive is executed.
+  python3 -I -B "$script_dir/extract-icons.py" "$kind" "$packed" "$unpack_root"
 }
 
 # --- theme directories ---------------------------------------------------------
@@ -297,6 +303,54 @@ prune_escaping_symlinks() {
   done
 }
 
+# Put back a theme whose replacement did not complete, and drop the scratch
+# copies. Called from the EXIT trap (TERM, INT and HUP exit through it) and
+# when a step fails, so a run that is stopped (Run's deadline sends TERM)
+# leaves the icon directory as it was. A KILL cannot be trapped:
+# sweep_install_leftovers handles that on the next install.
+restore_install_state() {
+  if [[ -n $install_previous ]]; then
+    if [[ -n $install_target && ! -e $install_target && ! -L $install_target && -d $install_previous/theme ]]; then
+      mv -T -- "$install_previous/theme" "$install_target" || true
+    fi
+    # The previous copy is deleted only once it is back in place; if putting
+    # it back failed, it stays for the next install's sweep to restore.
+    if [[ ! -e $install_previous/theme ]]; then
+      rm -rf -- "$install_previous"
+    else
+      echo "Could not put back icon theme ${install_target##*/}; it is kept in $install_previous." >&2
+    fi
+  fi
+  if [[ -n $install_stage ]]; then
+    rm -rf -- "$install_stage"
+  fi
+  install_previous=""
+  install_stage=""
+  install_target=""
+}
+
+# Leftovers of a run that was killed outright: staging copies are removed, and
+# a previous copy is put back when its theme is missing, else removed. Only
+# directories this helper names are touched, never a link.
+sweep_install_leftovers() {
+  [[ -d $icons_root && ! -L $icons_root ]] || return 0
+  local leftover name
+  for leftover in "$icons_root"/.theme-manager-stage.* "$icons_root"/.theme-manager-previous.*; do
+    [[ -d $leftover && ! -L $leftover ]] || continue
+    if [[ $leftover == */.theme-manager-previous.* && -d $leftover/theme && ! -L $leftover/theme && -f $leftover/name ]]; then
+      name=$(head -c 256 "$leftover/name")
+      if safe_theme_dirname "$name" && [[ ! -e $icons_root/$name && ! -L $icons_root/$name ]]; then
+        mv -T -- "$leftover/theme" "$icons_root/$name" || continue
+      fi
+    fi
+    rm -rf -- "$leftover"
+  done
+}
+
+# Install one extracted theme directory as $icons_root/<name>; appends the name
+# to installed_names. Returns non-zero, leaving the icon directory unchanged,
+# when the name is taken by a theme this helper did not install or a step
+# fails.
 install_theme_dir() {
   local source_dir=$1
   local index=$source_dir/index.theme
@@ -309,7 +363,7 @@ install_theme_dir() {
     return 1
   }
 
-  mkdir -p "$icons_root"
+  mkdir -p "$icons_root" || return 1
   local target=$icons_root/$target_name
   local replacing=0
   if [[ -e $target || -L $target ]]; then
@@ -321,28 +375,46 @@ install_theme_dir() {
   fi
 
   # Build the new copy beside the target and publish it by rename, so the
-  # target is never half-copied and nothing is deleted before the copy is
-  # complete.
-  install_stage=$(mktemp -d "$icons_root/.theme-manager-stage.XXXXXX")
+  # target is never half-copied and nothing is deleted before the new copy
+  # is in place.
+  install_target=$target
+  install_stage=$(mktemp -d "$icons_root/.theme-manager-stage.XXXXXX") || {
+    install_target=""
+    return 1
+  }
   # Copy contents, never follow absolute symlinks out of the tree.
-  cp -a --no-preserve=ownership "$source_dir"/. "$install_stage"/
-  prune_escaping_symlinks "$install_stage"
-  rm -rf "${install_stage:?}/$install_marker"
-  printf 'io.github.mtolhuys.theme-manager pling:%s\n' "$install_content_id" >"$install_stage/$install_marker"
-  chmod 0755 "$install_stage"
+  if ! cp -a --no-preserve=ownership "$source_dir"/. "$install_stage"/ \
+    || ! prune_escaping_symlinks "$install_stage" \
+    || ! rm -rf -- "${install_stage:?}/$install_marker" \
+    || ! printf 'io.github.mtolhuys.theme-manager pling:%s\n' "$install_content_id" >"$install_stage/$install_marker" \
+    || ! chmod 0755 "$install_stage"; then
+    echo "Could not copy icon theme $target_name." >&2
+    restore_install_state
+    return 1
+  fi
 
   if ((replacing)); then
-    local previous
-    previous=$(mktemp -d "$icons_root/.theme-manager-previous.XXXXXX")
-    mv -T -- "$target" "$previous/theme"
-    mv -T -- "$install_stage" "$target"
-    rm -rf -- "$previous"
-  else
-    mv -T -- "$install_stage" "$target"
+    if ! install_previous=$(mktemp -d "$icons_root/.theme-manager-previous.XXXXXX") \
+      || ! printf '%s\n' "$target_name" >"$install_previous/name" \
+      || ! mv -T -- "$target" "$install_previous/theme"; then
+      echo "Could not replace icon theme $target_name." >&2
+      restore_install_state
+      return 1
+    fi
+  fi
+  if ! mv -T -- "$install_stage" "$target"; then
+    echo "Could not publish icon theme $target_name." >&2
+    restore_install_state
+    return 1
   fi
   install_stage=""
+  if [[ -n $install_previous ]]; then
+    rm -rf -- "$install_previous"
+    install_previous=""
+  fi
+  install_target=""
 
-  printf '%s\n' "$target_name"
+  installed_names+=("$target_name")
 }
 
 # --- install -------------------------------------------------------------------
@@ -424,14 +496,55 @@ download_archive() {
   fi
 }
 
-# Prints one installed theme name per line.
+# A pack installs its outermost theme directories only: an index.theme inside
+# a theme already chosen is part of that theme, not a theme of its own, so a
+# pack cannot copy one subtree many times over. At most max_pack_themes.
+top_level_theme_dirs() {
+  local extract_dir=$1
+  local index_path theme_dir chosen nested count=0
+  local -a chosen_dirs=()
+  while IFS= read -r -d '' index_path; do
+    theme_dir=${index_path%/index.theme}
+    # Paths are NUL-separated, and each must still be a directory of the pack.
+    [[ $theme_dir == "$extract_dir"/* && $theme_dir != *$'\n'* ]] || continue
+    nested=0
+    for chosen in "${chosen_dirs[@]+"${chosen_dirs[@]}"}"; do
+      if [[ $theme_dir == "$chosen"/* ]]; then
+        nested=1
+        break
+      fi
+    done
+    ((nested)) && continue
+    if ((count >= max_pack_themes)); then
+      echo "Icon theme archive holds more than $max_pack_themes themes; installing the first $max_pack_themes." >&2
+      break
+    fi
+    chosen_dirs+=("$theme_dir")
+    count=$((count + 1))
+    printf '%s\0' "$theme_dir"
+  done < <(find -P "$extract_dir" -type f -name index.theme -printf '%d %p\0' | LC_ALL=C sort -z -n -s -k1,1 | cut -z -d' ' -f2-)
+}
+
+# Runs in this shell, not a subshell, so the trap sees what it publishes.
 install_extracted_themes() {
   local extract_dir=$1
-  local index_path theme_dir
-  while IFS= read -r index_path; do
-    theme_dir=${index_path%/index.theme}
+  local -a theme_dirs=()
+  mapfile -d '' -t theme_dirs < <(top_level_theme_dirs "$extract_dir")
+  # What will be copied, counted before the first copy: the chosen directories
+  # do not overlap and links are copied as links, so this is what the install
+  # writes, and it must fit the same budget as the extraction.
+  if ((${#theme_dirs[@]} > 0)); then
+    local install_bytes
+    install_bytes=$(du -s -c -b -P -- "${theme_dirs[@]}" | tail -n 1 | cut -f1) || return 1
+    if ! is_uint "$install_bytes" || ((install_bytes > max_install_bytes)); then
+      echo "Icon themes in this archive are larger than $((max_install_bytes / 1048576)) MiB." >&2
+      return 1
+    fi
+  fi
+  local theme_dir
+  for theme_dir in "${theme_dirs[@]+"${theme_dirs[@]}"}"; do
     install_theme_dir "$theme_dir" || continue
-  done < <(find "$extract_dir" -type f -name index.theme | LC_ALL=C sort)
+  done
 }
 
 render_install_result() {
@@ -472,16 +585,19 @@ cmd_install() {
 
   mkdir -p "$cache_dir"
   install_work=$(mktemp -d "$cache_dir/.install.XXXXXX")
-  trap 'rm -rf "${install_work:-}" "${install_stage:-}"' EXIT
+  trap 'restore_install_state; rm -rf "${install_work:-}"' EXIT
+  trap 'exit 143' TERM
+  trap 'exit 130' INT
+  trap 'exit 129' HUP
+  sweep_install_leftovers
 
   local archive
   archive=$(fetch_archive "$content_id")
   extract_archive "$archive" "$install_work/extract"
 
-  local -a installed=()
-  mapfile -t installed < <(install_extracted_themes "$install_work/extract")
-  ((${#installed[@]} > 0)) || die "No icon theme (index.theme) could be installed from this archive."
-  render_install_result "$content_id" "${installed[@]}"
+  install_extracted_themes "$install_work/extract" || exit 1
+  ((${#installed_names[@]} > 0)) || die "No icon theme (index.theme) could be installed from this archive."
+  render_install_result "$content_id" "${installed_names[@]}"
 }
 
 # Sourced by the tests for its functions; run, it does its command.

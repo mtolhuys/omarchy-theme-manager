@@ -25,6 +25,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+# The plugin's own modules sit beside this file; name that directory rather
+# than rely on how the interpreter was started.
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import png_strip  # noqa: E402
+
 
 API_URL = "https://commons.wikimedia.org/w/api.php"
 OCS_API_URL = "https://api.opendesktop.org/ocs/v1/content/data"
@@ -55,9 +60,7 @@ COLLECTION_SEEDS = {
 VALID_SORTS = {"featured", "popular", "newest"}
 VALID_LICENSES = {"any", "public-domain", "attribution", "share-alike"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-# Uncompressed chunks that affect how a PNG renders; strip_png drops the rest.
-PNG_RENDER_CHUNKS = {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"sBIT", b"bKGD", b"pHYs"}
+PNG_SIGNATURE = png_strip.PNG_SIGNATURE
 IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp"}
 BRANDING = re.compile(
     r"\b(gnome|ubuntu|debian|fedora|manjaro|nixos|windows|mac\s*os|linux\s*mint|"
@@ -719,33 +722,11 @@ def image_signature(data: bytes) -> bool:
 
 
 def strip_png(data: bytes) -> bytes:
-    """Keep only the chunks a PNG needs to render; other formats pass unchanged.
-
-    The shell decodes these files in its own process. zTXt, iTXt and iCCP are
-    compressed, and libpng inflates up to 1000 of them at 8 MB each while Qt
-    reads the header, before its pixel-allocation limit applies, so a small
-    file from a provider could exhaust the shell's memory. None of them are
-    needed for a preview or a wallpaper.
-    """
-    if not data.startswith(PNG_SIGNATURE):
-        return data
-    kept = [PNG_SIGNATURE]
-    dropped = False
-    offset = len(PNG_SIGNATURE)
-    while offset + 12 <= len(data):
-        length = int.from_bytes(data[offset:offset + 4], "big")
-        kind = data[offset + 4:offset + 8]
-        end = offset + 12 + length
-        if end > len(data) or (offset == len(PNG_SIGNATURE) and kind != b"IHDR"):
-            break
-        if kind in PNG_RENDER_CHUNKS:
-            kept.append(data[offset:end])
-        else:
-            dropped = True
-        offset = end
-        if kind == b"IEND":
-            return b"".join(kept) if dropped or end != len(data) else data
-    raise CatalogError("wallpaper provider returned an invalid PNG")
+    """png_strip.strip_png, reporting an invalid PNG as a provider error."""
+    try:
+        return png_strip.strip_png(data)
+    except png_strip.InvalidPng as error:
+        raise CatalogError("wallpaper provider returned an invalid PNG") from error
 
 
 def read_cached_image(directory: PluginDirectory, name: str) -> bytes:

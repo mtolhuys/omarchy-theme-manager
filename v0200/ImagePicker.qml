@@ -22,7 +22,7 @@ import "FolderBrowseModel.js" as FolderBrowseModel
 Item {
   id: root
 
-  readonly property string buildIdentity: "0.10.12"
+  readonly property string buildIdentity: "0.10.13"
   // Injected by omarchy-shell; defaults to the session OMARCHY_PATH.
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
   // Every program starts through Run (omakit/Run.qml) with a closed
@@ -132,6 +132,9 @@ Item {
   property var themeMemoryState: ({ version: 1, themes: {} })
   property string lastRestoredThemeName: ""
   property bool restoringThemeMemory: false
+  // One switch re-applies a wallpaper that did not take at most once, so a
+  // path that never compares equal cannot keep re-setting it.
+  property bool themeMemoryRetried: false
   property string statusToast: ""
   property var iconsInventoryThemes: []
   property string footerIconFolder: ""
@@ -865,6 +868,7 @@ Item {
         && !themeMemoryRestoreTimer.running
         && !themeMemoryVerifyTimer.running)
       return
+    themeMemoryRetried = false
     themeMemoryRestoreTimer.themeName = name
     themeMemoryRestoreTimer.waitedMs = 0
     themeMemoryRestoreTimer.lockFree = false
@@ -2363,12 +2367,10 @@ Item {
     pluginId: root.pluginId
     name: "theme-manager-memory.json"
     legacyPath: root.themeMemoryStatePath
-    onTextReady: function(text) {
-      root.loadThemeMemoryState(text)
-      root.lastRestoredThemeName = ""
-      if (root.currentThemeName)
-        root.scheduleThemeMemoryRestore(root.currentThemeName, true)
-    }
+    // Reading the state restores nothing: the remembered wallpaper and icons
+    // are applied when the theme changes (here and in the theme-set hook),
+    // never just because the shell loaded the plugin.
+    onTextReady: function(text) { root.loadThemeMemoryState(text) }
     onSaveFailed: root.showStatus("Theme memory could not be saved")
   }
 
@@ -2377,11 +2379,16 @@ Item {
     path: root.currentThemeNamePath
     watchChanges: true
     printErrors: false
+    // The first read only learns the current theme; a later change of
+    // theme.name is a theme switch, and only that restores the theme's memory.
+    property bool firstRead: true
     onLoaded: {
       const nextName = String(text() || "").trim().slice(0, 255)
       const changed = nextName !== root.currentThemeName
+      const switched = changed && !firstRead
+      firstRead = false
       root.currentThemeName = nextName
-      if (changed) {
+      if (switched) {
         root.lastRestoredThemeName = ""
         root.scheduleThemeMemoryRestore(nextName, true)
       }
@@ -2639,8 +2646,11 @@ Item {
       const status = result.state === "ok" ? String(result.stdout || "").trim() : ""
       if (status === "MISSING")
         root.pruneRememberedWallpaper(themeName)
-      else if (status === "MISMATCH")
+      else if (status === "MISMATCH" && !root.themeMemoryRetried
+               && themeName === root.currentThemeName) {
+        root.themeMemoryRetried = true
         root.restoreThemeMemory(themeName)
+      }
     }
   }
 
@@ -2740,11 +2750,12 @@ Item {
       wallpaperRemoveProc.clearMemory = false
       // Restore carousel after optimistic drop when the script fails.
       root.reloadLocalWallpapersFromDisk("", "")
-      root.showStatus("Wallpaper remove failed")
+      const reason = String(result.stderr || "").trim().split("\n")[0].slice(0, 160)
+      root.showStatus(reason ? "Wallpaper not removed: " + reason : "Wallpaper remove failed")
     }
   }
 
-  // reset-wallpaper.sh removes the theme's user backgrounds and sets the
+  // reset-wallpaper.sh removes the wallpapers the plugin installed and sets the
   // stock one through omarchy-theme-bg-set: 15 s; one path of output.
   Run {
     id: wallpaperResetProc
@@ -2759,7 +2770,8 @@ Item {
         return
       }
       wallpaperResetProc.themeName = ""
-      root.showStatus("Wallpaper reset failed")
+      const reason = String(result.stderr || "").trim().split("\n")[0].slice(0, 160)
+      root.showStatus(reason ? "Wallpaper reset failed: " + reason : "Wallpaper reset failed")
     }
   }
 
@@ -3611,6 +3623,10 @@ Item {
                         required property var modelData
                         width: item.selected ? 72 : 28
                         height: width
+                        // Decode icon files from installed packs at display
+                        // size, never at whatever size the file declares.
+                        sourceSize.width: 144
+                        sourceSize.height: 144
                         source: item.sourceActivated && modelData ? Util.fileUrl(modelData) : ""
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
@@ -4277,6 +4293,8 @@ Item {
                   required property var modelData
                   width: Style.space(18)
                   height: width
+                  sourceSize.width: 64
+                  sourceSize.height: 64
                   source: modelData ? Util.fileUrl(modelData) : ""
                   fillMode: Image.PreserveAspectFit
                   asynchronous: true

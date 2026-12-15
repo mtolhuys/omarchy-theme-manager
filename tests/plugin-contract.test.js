@@ -9,7 +9,7 @@ const read = (path) => readFile(join(process.cwd(), path), "utf8")
 test("keeps the published Theme Manager identity as the sole picker clone", async () => {
   const manifest = JSON.parse(await read("manifest.json"))
   assert.equal(manifest.id, "io.github.mtolhuys.theme-manager")
-  assert.equal(manifest.version, "0.10.12")
+  assert.equal(manifest.version, "0.10.13")
   assert.deepEqual(manifest.kinds, ["overlay"])
   assert.match(manifest.entryPoints.overlay, /^v[0-9]{4}\/ImagePicker\.qml$/)
   assert.equal(manifest.omarchy.clonedFrom, "omarchy.image-picker")
@@ -753,7 +753,13 @@ test("installs external wallpapers into theme backgrounds for the local picker",
   assert.match(resetter, /omarchy-theme-bg-set/)
   assert.match(resetter, /stock_dir=\$home\/\.local\/state\/omarchy\/current\/theme\/backgrounds/)
   assert.match(resetter, /theme_dir=\$home\/\.config\/omarchy\/backgrounds\/\$theme/)
-  assert.match(resetter, /-delete/)
+  // Both delete only what the plugin installed, through delete-wallpapers.py,
+  // never by pattern across the user's own wallpaper folder.
+  assert.doesNotMatch(resetter, /-delete|rm -/)
+  assert.doesNotMatch(remover, /rm -/)
+  assert.match(resetter, /delete-wallpapers\.py" "\$theme" all/)
+  assert.match(remover, /delete-wallpapers\.py" "\$theme" one/)
+  assert.match(publisher, /OWNER_ATTRIBUTE/)
   assert.match(await read("list.sh"), /stat -c '%s'/)
   assert.match(await read("list.sh"), /4096/)
   assert.match(await read("install-wallpaper.sh"), /too small/)

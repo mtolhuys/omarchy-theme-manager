@@ -220,16 +220,19 @@ test("replaces a hook an earlier release installed", async () => {
   const harness = await createHarness()
   try {
     await mkdir(harness.hookDirectory, { recursive: true, mode: 0o700 })
-    // 0.9.x-0.10.9 shipped this hook without the installed/enabled check.
-    const previous = await readFile(
-      join(process.cwd(), "tests/fixtures/theme-manager-memory-0.10.9.hook"),
-      "utf8"
-    )
-    await writeFile(harness.destination, previous, { mode: 0o755 })
+    // 0.9.x-0.10.9 shipped the hook without the installed/enabled check, and
+    // 0.10.10-0.10.12 ran its Python without -I.
+    for (const release of ["0.10.9", "0.10.12"]) {
+      const previous = await readFile(
+        join(process.cwd(), `tests/fixtures/theme-manager-memory-${release}.hook`),
+        "utf8"
+      )
+      await writeFile(harness.destination, previous, { mode: 0o755 })
 
-    const result = harness.run()
-    assert.equal(result.status, 0, result.stderr)
-    assert.equal(await readFile(harness.destination, "utf8"), HOOK_BODY)
+      const result = harness.run()
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(await readFile(harness.destination, "utf8"), HOOK_BODY, release)
+    }
   } finally {
     await harness.cleanup()
   }

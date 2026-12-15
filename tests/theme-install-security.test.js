@@ -32,7 +32,13 @@ const createHarness = async ({
   await mkdir(join(repository, "backgrounds"))
   if (colors) await writeFile(join(repository, "colors.toml"), colors)
   if (legacy) await writeFile(join(repository, "alacritty.toml"), legacy)
-  await writeFile(join(repository, "preview.png"), Buffer.from("89504e470d0a1a0a0000", "hex"))
+  await writeFile(
+    join(repository, "preview.png"),
+    Buffer.from(
+      "89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b550000000a49444154789c636000000002000148afa4710000000049454e44ae426082",
+      "hex"
+    )
+  )
   await writeFile(join(repository, "backgrounds", "one.jpg"), Buffer.from("ffd8ff00", "hex"))
   await writeFile(join(repository, "backgrounds", "ignored.txt"), "not an image")
   await writeFile(join(repository, "install.sh"), "touch /tmp/should-never-run\n")

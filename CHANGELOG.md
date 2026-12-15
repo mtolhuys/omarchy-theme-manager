@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.10.13 - 2026-12-15
+
+Marketplace review of 0.10.12's icon pack install, and a full review of the
+plugin for the same classes of problem.
+
+- **Replacing an icon theme keeps the old one until the new one is in place.**
+  Every copy and rename is checked. The old theme is deleted only once the new
+  one is published; if publishing fails it is put back, and if that fails too
+  it is kept beside the icons and the next install puts it back. The install
+  runs in the helper's own shell, so a stopped install (Run's deadline sends
+  TERM) does the same, and leftovers of a killed one are swept by the next.
+- **What a pack installs is bounded as a whole.** Only outermost theme
+  directories are installed (an `index.theme` inside another theme is part of
+  it, so a pack can no longer copy one subtree many times), at most 32 per
+  pack, and their size together is checked against 1 GiB before the first
+  copy. Theme directories are read NUL-separated and must lie inside the pack,
+  and the extractor refuses member names with control characters, which a
+  line-based read could have split into a path outside the pack.
+- **Extraction memory is capped.** `extract-icons.py` limits its address space
+  to 512 MiB and file size to 1 GiB with `setrlimit`, so an oversized header
+  is refused rather than read. Links are now made after every file and
+  directory, so a chain of links cannot route a later member outside. Any
+  decoder error refuses the pack cleanly.
+- **Remove and Reset delete only wallpapers the plugin installed.**
+  `~/.config/omarchy/backgrounds/<theme>/` is also where Omarchy keeps the
+  user's own wallpapers, and Reset deleted every image there. Copies the
+  plugin publishes now carry the `user.io.github.mtolhuys.theme-manager`
+  extended attribute, bound to that file's inode, size and modification time,
+  and the new `delete-wallpapers.py` deletes only files it still matches. A
+  copy (even `cp -a`), a file edited in place, a link and anything published
+  before 0.10.13 are left in place. Reset still restores the stock background
+  when the folder cannot be opened safely (a link in its path, or writable by
+  others), and then deletes nothing there.
+- **PNGs are reduced to the chunks they render with everywhere.** Catalog
+  theme previews and backgrounds and the PNGs of icon packs now go through the
+  same `strip_png` as wallpapers (moved to `png_strip.py`). Pack PNGs larger
+  than 2048 px on a side are dropped, and icon previews set `sourceSize`.
+- **Theme memory is applied on theme switches only.** Loading the plugin no
+  longer re-applies the remembered wallpaper and icons. A wallpaper that does
+  not take is re-applied at most once per switch, and only while that theme is
+  still current.
+- The theme-set hook runs its Python with `-I`, and a wallpaper search that
+  looks like an option is searched for rather than parsed as one.
+
 ## 0.10.12 - 2026-12-15
 
 - Installing an icon pack no longer replaces an icon theme the plugin did not

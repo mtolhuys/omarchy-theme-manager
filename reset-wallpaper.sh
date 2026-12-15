@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Restore full wallpaper defaults for a theme: delete ALL user-installed
-# wallpapers under ~/.config/omarchy/backgrounds/<theme>/, then apply a stock
-# theme background.
+# Restore wallpaper defaults for a theme: delete the wallpapers Theme Manager
+# installed under ~/.config/omarchy/backgrounds/<theme>/ (never the user's own),
+# then apply a stock theme background.
 #
 # Usage: reset-wallpaper.sh <theme-name>
 # Prints the restored stock background path on stdout.
@@ -24,11 +24,16 @@ fi
 theme_dir=$home/.config/omarchy/backgrounds/$theme
 stock_dir=$home/.local/state/omarchy/current/theme/backgrounds
 
-# Remove every installed external/user wallpaper for this theme.
+# Remove the wallpapers Theme Manager installed for this theme. The directory
+# is also where Omarchy keeps the user's own wallpapers, so delete-wallpapers.py
+# deletes only files carrying the attribute publish-wallpaper.py set.
 if [[ -d $theme_dir ]]; then
-  find -P "$theme_dir" -maxdepth 1 -type f \
-    \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' \
-    -o -iname '*.bmp' -o -iname '*.webp' \) -delete 2>/dev/null || true
+  script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+  # A wallpaper folder the helper will not open (a link in the path, or a
+  # folder others can write to) holds nothing the plugin published, so the
+  # reset deletes nothing there and still restores the stock background.
+  python3 -B "$script_dir/delete-wallpapers.py" "$theme" all >/dev/null \
+    || echo "Left the theme's wallpaper folder as it is." >&2
 fi
 
 mapfile -d '' -t bgs < <(

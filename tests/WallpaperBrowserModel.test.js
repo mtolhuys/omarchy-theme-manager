@@ -67,9 +67,12 @@ test("builds bounded bundled-catalog arguments", () => {
       "public-domain",
       "--page",
       "3",
+      "--",
       "solar punk"
     ]
   )
+  // A query that looks like an option is searched for, not parsed as one.
+  assert.deepEqual(model.searchArguments("--page=999").slice(-2), ["--", "--page=999"])
   assert.equal(model.searchArguments("a; touch /tmp/nope").at(-1), "a; touch /tmp/nope")
   assert.equal(model.normalizeQuery("night\ncity\u0000"), "night city")
 })

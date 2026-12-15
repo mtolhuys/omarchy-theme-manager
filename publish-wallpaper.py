@@ -8,15 +8,23 @@ import stat
 import sys
 
 from safe_paths import (
+    OWNER_ATTRIBUTE,
     fail,
     open_or_create_child,
     open_owned_directory,
+    owner_value,
     require_home,
     write_all,
 )
 
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"}
 MIN_WALLPAPER_BYTES = 4096
+
+# Every copy this helper publishes is marked with OWNER_ATTRIBUTE
+# (see owner_value there). The theme wallpaper directory is Omarchy's and the
+# user's as well, and delete-wallpapers.py removes only files whose mark still
+# matches them. Where the file system has no user attributes, the copy is
+# simply never removed by the plugin.
 
 
 def copy_source(source_fd, destination_fd):
@@ -86,11 +94,21 @@ def open_theme_directory(home, theme, directory_fds):
     return parent_fd
 
 
+def mark_installed(fd):
+    # After the last write: chmod, fsync and link change only the ctime.
+    try:
+        os.setxattr(fd, OWNER_ATTRIBUTE, owner_value(os.fstat(fd)))
+    except OSError as error:
+        if error.errno not in {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.ENOSPC}:
+            raise
+
+
 def write_temporary(source_fd, backgrounds_fd, temporary_name):
     destination_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
     destination_fd = os.open(temporary_name, destination_flags, 0o600, dir_fd=backgrounds_fd)
     try:
         copy_source(source_fd, destination_fd)
+        mark_installed(destination_fd)
         os.fchmod(destination_fd, 0o644)
         os.fsync(destination_fd)
     finally:

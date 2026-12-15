@@ -33,6 +33,12 @@ def advertisement(sha=SHA):
     ))
 
 
+# A complete 1x1 PNG: theme images go through strip_png, which refuses a
+# signature with nothing after it.
+MINIMAL_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b550000000a49444154789c636000000002000148afa4710000000049454e44ae426082"
+)
+
 class Response(io.BytesIO):
     status = 200
 
@@ -203,13 +209,13 @@ class DownloadTests(unittest.TestCase):
                 self.limits.append((path, maximum))
                 if path == "preview.png":
                     raise RuntimeError("Missing theme file: preview.png")
-                if maximum < 8:
+                if maximum < len(MINIMAL_PNG):
                     raise RuntimeError("Oversized theme file")
-                return b"\x89PNG\r\n\x1a\n"
+                return MINIMAL_PNG
 
         snapshot = Snapshot()
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(installer, "MAX_IMAGE_TOTAL_BYTES", 10):
+            with patch.object(installer, "MAX_IMAGE_TOTAL_BYTES", len(MINIMAL_PNG) + 2):
                 with self.assertRaisesRegex(RuntimeError, "Oversized"):
                     installer.copy_images(snapshot, Path(directory))
         self.assertEqual(snapshot.limits[-1], ("backgrounds/two.png", 2))

@@ -95,3 +95,16 @@ def require_home():
     if not home or not os.path.isabs(home):
         fail("HOME is not absolute")
     return home
+
+
+# Wallpapers Theme Manager publishes carry this extended attribute, and only
+# files whose attribute still describes them are deleted by Remove and Reset.
+# The value binds the mark to the file publish-wallpaper.py wrote: its inode,
+# size and modification time. A copy (even `cp -a`, which keeps attributes)
+# is a new inode, and a file edited in place has a new size or time, so
+# neither counts as the plugin's any more.
+OWNER_ATTRIBUTE = "user.io.github.mtolhuys.theme-manager"
+
+
+def owner_value(info):
+    return ("installed %d %d %d" % (info.st_ino, info.st_size, info.st_mtime_ns)).encode("ascii")

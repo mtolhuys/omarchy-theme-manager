@@ -4,11 +4,14 @@ import io
 import os
 from pathlib import Path
 import struct
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
 from unittest import mock
 import zipfile
+import zlib
 
 SPEC = importlib.util.spec_from_file_location(
     "extract_icons", Path(__file__).resolve().parent.parent / "extract-icons.py"
@@ -138,6 +141,108 @@ class ExtractIconsTest(unittest.TestCase):
         self.assertEqual(os.readlink(os.path.join(pack, "b.svg")), "a.svg")
         self.assertFalse(os.path.lexists(os.path.join(pack, "out.svg")))
         self.assertFalse(os.path.lexists(os.path.join(pack, "abs.svg")))
+
+
+    def test_a_zip_link_chain_cannot_reach_outside(self):
+        # Each target looks local, but through a -> . the chain climbs out:
+        # links are made only after every file and directory, so the
+        # directory and file named through them stay inside.
+        path = os.path.join(self.root, "chain.zip")
+
+        def link(bundle, name, target):
+            info = zipfile.ZipInfo(name)
+            info.external_attr = (0o120777 << 16)
+            bundle.writestr(info, target)
+
+        with zipfile.ZipFile(path, "w") as bundle:
+            link(bundle, "a", ".")
+            link(bundle, "a/b", "..")
+            link(bundle, "a/c", "b/..")
+            bundle.writestr("c/ESCAPED_DIR/", b"")
+            bundle.writestr("a/c/ESCAPED_FILE", b"x")
+        extract.extract("zip", path, self.dest)
+        self.assertEqual(sorted(os.listdir(self.root)), ["chain.zip", "extract"])
+        for directory, names, files in os.walk(self.dest):
+            for name in names + files:
+                resolved = os.path.realpath(os.path.join(directory, name))
+                self.assertTrue(resolved.startswith(self.dest), resolved)
+
+    def test_strips_non_rendering_png_chunks_from_a_pack(self):
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+        png = (b"\x89PNG\r\n\x1a\n"
+               + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+               + chunk(b"zTXt", b"k\0\0" + zlib.compress(b"A" * 100000))
+               + chunk(b"IDAT", zlib.compress(b"\0\0"))
+               + chunk(b"IEND", b""))
+
+        def build(bundle):
+            add_tar_file(bundle, "Pack/apps/a.png", png)
+            add_tar_file(bundle, "Pack/apps/broken.png", b"\x89PNG\r\n\x1a\n" + b"junk")
+
+        extract.extract("tar", self.tar(build), self.dest)
+        data = Path(self.dest, "Pack", "apps", "a.png").read_bytes()
+        self.assertNotIn(b"zTXt", data)
+        self.assertIn(b"IDAT", data)
+        self.assertFalse(os.path.exists(os.path.join(self.dest, "Pack", "apps", "broken.png")))
+
+    def test_refuses_control_characters_in_member_names(self):
+        # A newline would split one path in two for the line-based shell that
+        # picks theme directories, naming a directory outside the pack.
+        def build(bundle):
+            add_tar_file(bundle, "a\n/usr/share/icons/Adwaita/index.theme", b"[Icon Theme]\n")
+
+        with self.assertRaises(extract.Refused):
+            extract.extract("tar", self.tar(build), self.dest)
+        self.assertEqual(os.listdir(self.dest), [])
+
+    def test_drops_a_png_icon_larger_than_the_shell_should_decode(self):
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+        def png(side):
+            return (b"\x89PNG\r\n\x1a\n"
+                    + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(b"\0\0"))
+                    + chunk(b"IEND", b""))
+
+        def build(bundle):
+            add_tar_file(bundle, "Pack/apps/small.png", png(256))
+            add_tar_file(bundle, "Pack/apps/huge.png", png(20000))
+
+        extract.extract("tar", self.tar(build), self.dest)
+        self.assertTrue(os.path.exists(os.path.join(self.dest, "Pack", "apps", "small.png")))
+        self.assertFalse(os.path.exists(os.path.join(self.dest, "Pack", "apps", "huge.png")))
+
+    def test_a_huge_tar_header_is_refused_within_the_memory_cap(self):
+        # A PAX header's data is read whole into memory before any member is
+        # seen. The address-space cap turns that into a refusal.
+        path = os.path.join(self.root, "pax.tar.gz")
+        header = tarfile.TarInfo("././@PaxHeader")
+        header.type = tarfile.XHDTYPE
+        header.size = 200 * 1024 * 1024
+        import gzip
+        with gzip.open(path, "wb", compresslevel=1) as stream:
+            stream.write(header.tobuf(format=tarfile.USTAR_FORMAT))
+            block = b"\0" * (1 << 20)
+            for _ in range(200):
+                stream.write(block)
+        program = (
+            "import importlib.util, sys\n"
+            "spec = importlib.util.spec_from_file_location('x', sys.argv[1])\n"
+            "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)\n"
+            "module.MAX_MEMORY_BYTES = 128 * 1024 * 1024\n"
+            "sys.argv = sys.argv[1:]\n"
+            "raise SystemExit(module.main())\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", program, SPEC.origin, "tar", path, self.dest],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("more memory", result.stderr)
+        self.assertEqual(os.listdir(self.dest), [])
 
 
 if __name__ == "__main__":
