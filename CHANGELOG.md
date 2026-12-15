@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.10.8 - 2026-12-15
 
-- Apply wallpapers chosen from Omarchy 4.6's background switcher. 4.6's
+- Apply wallpapers chosen from Omarchy 4.6's background switcher (#9). 4.6's
   Background menu, SUPER+CTRL+SPACE and SUPER+CTRL+W summon the image picker
   with `{"source":"backgrounds"}` instead of running
   `omarchy-theme-bg-switcher`. `open()` passed that payload to the generic
