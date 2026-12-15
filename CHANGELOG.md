@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.9 - 2026-12-15
+
+- Finish theme installs from the catalog on Omarchy 4.5 and later (#8).
+  `omarchy theme install` ends in `omarchy-theme-set`, which leaves the app
+  retints and the theme-set hooks running in its process group after it
+  returns. `Run` ended that group when `install-theme.py` exited, so no
+  `theme-set.d` hook ran, this plugin's own `50-theme-manager-memory`
+  included. The install now runs in a session of its own, as the picker's
+  theme switch has since 0.10.7.
+
 ## 0.10.8 - 2026-12-15
 
 - Apply wallpapers chosen from Omarchy 4.6's background switcher (#9). 4.6's
