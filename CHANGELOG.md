@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.10 - 2026-12-15
+
+- Make the theme-set hook inert once the plugin is removed or disabled, and
+  never replace a hook the plugin did not ship (marketplace review). The hook
+  now checks that the plugin is still installed and that the shell reports it
+  enabled, and otherwise does nothing; when the shell cannot answer, it does
+  nothing as well. The picker replaces an existing hook only when its bytes
+  match a hook this plugin shipped, so copies from earlier releases are
+  upgraded and a hook of the user's at the same path is left in place. The
+  README's Remove section names the hook file.
+
 ## 0.10.9 - 2026-12-15
 
 - Finish theme installs from the catalog on Omarchy 4.5 and later (#8).
