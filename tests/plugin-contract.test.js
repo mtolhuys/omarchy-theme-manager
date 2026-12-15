@@ -9,7 +9,7 @@ const read = (path) => readFile(join(process.cwd(), path), "utf8")
 test("keeps the published Theme Manager identity as the sole picker clone", async () => {
   const manifest = JSON.parse(await read("manifest.json"))
   assert.equal(manifest.id, "io.github.mtolhuys.theme-manager")
-  assert.equal(manifest.version, "0.10.10")
+  assert.equal(manifest.version, "0.10.11")
   assert.deepEqual(manifest.kinds, ["overlay"])
   assert.match(manifest.entryPoints.overlay, /^v[0-9]{4}\/ImagePicker\.qml$/)
   assert.equal(manifest.omarchy.clonedFrom, "omarchy.image-picker")
@@ -581,6 +581,13 @@ test("lists the shipped hook among the ones the installer may replace", async ()
   // is listed. Add the new hash to OWN_HOOK_SHA256 whenever the hook changes.
   const digest = createHash("sha256").update(hook).digest("hex")
   assert.match(installer, new RegExp('"' + digest + '"'))
+
+  // README's cleanup command accepts exactly the hooks the installer may replace.
+  const readme = await read("README.md")
+  const cleanup = readme.match(/```bash\nhook=~\/\.config\/omarchy\/hooks\/[\s\S]*?\n```/)
+  assert.ok(cleanup, "README names the hook cleanup")
+  const listed = (text) => [...new Set(text.match(/\b[0-9a-f]{64}\b/g) || [])].sort()
+  assert.deepEqual(listed(cleanup[0]), listed(installer))
 
   // The hook acts only while the plugin is installed and enabled.
   assert.match(hook, /plugins\/\$\{PLUGIN_ID\}\/manifest\.json/)

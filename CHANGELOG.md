@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.11 - 2026-12-15
+
+- The README's cleanup for the theme-set hook now removes the file only when
+  it is a hook Theme Manager shipped, and leaves a file of the user's or a
+  link in place (marketplace review). The README also says when an older
+  copy is upgraded: when the shell loads the plugin, which is at shell start
+  and right after `omarchy plugin update`, not when the picker opens. Tests
+  run the README's command and keep its list of hooks equal to the
+  installer's.
+
 ## 0.10.10 - 2026-12-15
 
 - Make the theme-set hook inert once the plugin is removed or disabled, and

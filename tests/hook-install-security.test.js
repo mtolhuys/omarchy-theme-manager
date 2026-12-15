@@ -234,3 +234,50 @@ test("replaces a hook an earlier release installed", async () => {
     await harness.cleanup()
   }
 })
+
+// README's Remove section gives the cleanup for a hook the plugin never got to
+// upgrade. Run that exact snippet: it may delete only a hook Theme Manager
+// shipped, never a file of the user's or a link.
+const readmeCleanup = () => {
+  const readme = require("node:fs").readFileSync(join(process.cwd(), "README.md"), "utf8")
+  const match = readme.match(/```bash\n(hook=~\/\.config\/omarchy\/hooks\/[\s\S]*?\nfi)\n```/)
+  assert.ok(match, "README names the hook cleanup")
+  return match[1]
+}
+
+test("README's cleanup removes only a hook Theme Manager shipped", async () => {
+  const harness = await createHarness()
+  try {
+    await mkdir(harness.hookDirectory, { recursive: true, mode: 0o700 })
+    const cleanup = () =>
+      spawnSync("/usr/bin/bash", ["-c", readmeCleanup()], {
+        encoding: "utf8",
+        env: { PATH: "/usr/bin", HOME: harness.home }
+      })
+
+    const previous = await readFile(
+      join(process.cwd(), "tests/fixtures/theme-manager-memory-0.10.9.hook"),
+      "utf8"
+    )
+    for (const own of [previous, HOOK_BODY]) {
+      await writeFile(harness.destination, own, { mode: 0o755 })
+      assert.equal(cleanup().status, 0)
+      await assert.rejects(() => lstat(harness.destination))
+    }
+
+    const mine = "#!/usr/bin/bash\necho the user's own hook\n"
+    await writeFile(harness.destination, mine, { mode: 0o755 })
+    const kept = cleanup()
+    assert.match(kept.stdout, /left in place/)
+    assert.equal(await readFile(harness.destination, "utf8"), mine)
+
+    await rm(harness.destination)
+    const target = join(harness.home, "target")
+    await writeFile(target, HOOK_BODY)
+    await symlink(target, harness.destination)
+    assert.equal(cleanup().status, 0)
+    assert.equal(await readlink(harness.destination), target)
+  } finally {
+    await harness.cleanup()
+  }
+})

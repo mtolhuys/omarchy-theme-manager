@@ -22,7 +22,7 @@ import "FolderBrowseModel.js" as FolderBrowseModel
 Item {
   id: root
 
-  readonly property string buildIdentity: "0.10.10"
+  readonly property string buildIdentity: "0.10.11"
   // Injected by omarchy-shell; defaults to the session OMARCHY_PATH.
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
   // Every program starts through Run (omakit/Run.qml) with a closed
@@ -778,6 +778,10 @@ Item {
     saveThemeMemoryState()
   }
 
+  // Runs when the shell loads this keepLoaded overlay: at shell start and on
+  // the plugin reload `omarchy plugin update` triggers, not when the picker
+  // opens. install-hook.py replaces only a hook this plugin shipped, so an
+  // older copy is upgraded on that load and a hook of the user's stays.
   function ensureThemeSetMemoryHook() {
     const source = pluginScriptPath("hooks/theme-set.d/50-theme-manager-memory")
     if (!source) return

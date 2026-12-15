@@ -288,17 +288,32 @@ omarchy plugin remove io.github.mtolhuys.theme-manager
 Removing restores the built-in picker. Installed themes and downloaded
 wallpapers stay.
 
-The picker copies one theme-set hook into Omarchy's hook directory,
+The plugin copies one theme-set hook into Omarchy's hook directory,
 `~/.config/omarchy/hooks/theme-set.d/50-theme-manager-memory`, to restore
-remembered wallpapers and icons on a theme switch. Since 0.10.10 it does
-nothing once the plugin is removed or disabled, and the picker never replaces
-a hook at that path that it did not ship. Remove the file to take it away
-entirely; a copy installed before 0.10.10 is replaced by the checking version
-on the picker's next start, so delete it by hand if you remove the plugin
-without starting 0.10.10 first:
+remembered wallpapers and icons on a theme switch. The copy is made when the
+shell loads the plugin, which is at shell start and right after
+`omarchy plugin update`, not when the picker opens. It replaces only a hook
+this plugin shipped. Since 0.10.10 the hook does nothing once the plugin is
+removed or disabled, and the first load of 0.10.10 or later upgrades an older
+copy.
+
+That load is skipped only if the plugin is updated while the shell is not
+running and removed before it starts again. In that case, or to take the hook
+away entirely, this removes the file only when it is one Theme Manager
+shipped:
 
 ```bash
-rm ~/.config/omarchy/hooks/theme-set.d/50-theme-manager-memory
+hook=~/.config/omarchy/hooks/theme-set.d/50-theme-manager-memory
+if [[ -f $hook && ! -L $hook ]]; then
+  case $(sha256sum <"$hook") in
+    bdfa3850bfd3a4806a18596fedac4cc09bc646ef8bc53d596f896a266237df06* | \
+      2d7227e386b7169bbf8e78864a0d373fe9f4409c2e1d5539d4dc6b2e481f8b5b* | \
+      bc46df56691b63296eb9c4867c78f02edd15ea3425a5c421736af77da65fff07* | \
+      7d01842c9a3b75fd6099562296af88b3601691c997696f446788779b4fbc9071*)
+      rm -- "$hook" ;;
+    *) echo "Not Theme Manager's hook; left in place: $hook" ;;
+  esac
+fi
 ```
 
 Everything the plugin keeps of its own is in one directory,
