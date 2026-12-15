@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Apply wallpapers chosen from Omarchy 4.6's background switcher. 4.6's
+  Background menu, SUPER+CTRL+SPACE and SUPER+CTRL+W summon the image picker
+  with `{"source":"backgrounds"}` instead of running
+  `omarchy-theme-bg-switcher`. `open()` passed that payload to the generic
+  selector with no selection file, so Enter or a click closed the picker and
+  the wallpaper never changed, and the picker did not mark the current
+  wallpaper. The picker now answers the summon by starting
+  `omarchy-theme-bg-switcher`, as the W cross-nav key already did, and the
+  wallpaper apply path finishes the choice.
+
 ## 0.10.7 - 2026-11-09
 
 - Finish Omarchy 4.5 theme switches started from the picker (#6). On 4.5,
